@@ -1,0 +1,680 @@
+<!doctype html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Monitoring Nilai PKL</title>
+<meta name="description" content="Monitoring nilai PKL siswa per kelas, dibaca langsung dari Google Spreadsheet POKJA PKL.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&family=JetBrains+Mono:wght@500;700&display=swap">
+<style>
+/* Layout: header + navigasi kelas (dikelompokkan per gelombang) + satu panel tampilan (Ringkasan atau Kelas) */
+:root{
+  --bg:#f2f7fb; --surface:#ffffff; --surface-2:#f6fafd; --ink:#13202b; --muted:#566676; --line:#d8e4ee;
+  --accent:#1a80c8; --accent-ink:#ffffff; --accent-soft:#e0f1fd;
+  --ok:#1d7f46; --ok-soft:#e0f2e7; --warn:#a35f00; --warn-soft:#fbefd9; --err:#b3261e; --err-soft:#fbe4e2;
+  --font:"Plus Jakarta Sans", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  --mono:"JetBrains Mono", ui-monospace, "SFMono-Regular", Consolas, monospace;
+  --r:12px;
+}
+@media (prefers-color-scheme: dark){ :root:not([data-theme="light"]){
+  --bg:#0d141b; --surface:#141d26; --surface-2:#19242f; --ink:#e4ecf3; --muted:#93a3b3; --line:#253341;
+  --accent:#7cc8f8; --accent-ink:#062033; --accent-soft:#16304a;
+  --ok:#62cf90; --ok-soft:#163223; --warn:#f0b357; --warn-soft:#3a2b11; --err:#ff8b80; --err-soft:#3c1a17;
+  color-scheme:dark;
+}}
+:root[data-theme="dark"]{
+  --bg:#0d141b; --surface:#141d26; --surface-2:#19242f; --ink:#e4ecf3; --muted:#93a3b3; --line:#253341;
+  --accent:#7cc8f8; --accent-ink:#062033; --accent-soft:#16304a;
+  --ok:#62cf90; --ok-soft:#163223; --warn:#f0b357; --warn-soft:#3a2b11; --err:#ff8b80; --err-soft:#3c1a17;
+  color-scheme:dark;
+}
+*{box-sizing:border-box}
+html,body{margin:0}
+body{background:var(--bg);color:var(--ink);font-family:var(--font);font-size:15px;line-height:1.5;-webkit-font-smoothing:antialiased}
+.wrap{max-width:1180px;margin:0 auto;padding-block:20px 48px;padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px))}
+h1,h2,h3{margin:0;text-wrap:balance;letter-spacing:-.01em}
+button,input,select{font:inherit;color:inherit}
+:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.num{font-family:var(--mono);font-variant-numeric:tabular-nums}
+
+/* Header */
+.top{display:flex;flex-wrap:wrap;gap:12px 24px;align-items:flex-end;justify-content:space-between;margin-bottom:18px}
+.eyebrow{font-size:12px;font-weight:700;letter-spacing:.08em;text-transform:uppercase;color:var(--accent)}
+.top h1{font-size:clamp(24px,4vw,32px);font-weight:800}
+.top .sub{color:var(--muted);font-size:14px}
+.live{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.live-info{display:flex;align-items:center;gap:8px;font-size:13px;color:var(--muted)}
+.dot{width:9px;height:9px;border-radius:50%;background:var(--ok);box-shadow:0 0 0 0 var(--ok);animation:pulse 2s infinite}
+.dot.loading{background:var(--warn);box-shadow:none;animation:none}
+.dot.error{background:var(--err);box-shadow:none;animation:none}
+@keyframes pulse{0%{box-shadow:0 0 0 0 color-mix(in srgb,var(--ok) 55%,transparent)}70%{box-shadow:0 0 0 7px transparent}100%{box-shadow:0 0 0 0 transparent}}
+@media (prefers-reduced-motion:reduce){.dot{animation:none}}
+.btn{border:1px solid var(--line);background:var(--surface);border-radius:999px;padding:7px 14px;font-size:13px;font-weight:600;cursor:pointer;display:inline-flex;gap:6px;align-items:center}
+.btn:hover{border-color:var(--accent);color:var(--accent)}
+.btn[disabled]{opacity:.6;cursor:progress}
+
+/* Navigasi kelas */
+.nav{display:grid;grid-template-columns:auto 1fr 1fr;gap:12px;margin-bottom:22px}
+.nav-group{background:var(--surface);border:1px solid var(--line);border-radius:var(--r);padding:10px 12px;min-width:0}
+.nav-group .lbl{font-size:11px;font-weight:700;letter-spacing:.07em;text-transform:uppercase;color:var(--muted);margin-bottom:8px;display:flex;gap:6px;align-items:center}
+.chips{display:flex;flex-wrap:wrap;gap:6px}
+.chip{border:1px solid var(--line);background:var(--surface-2);border-radius:8px;padding:6px 10px;cursor:pointer;font-weight:600;font-size:14px;display:inline-flex;gap:8px;align-items:baseline;white-space:nowrap}
+.chip small{font-family:var(--mono);font-size:11px;color:var(--muted);font-weight:500}
+.chip:hover{border-color:var(--accent)}
+.chip[aria-current="true"]{background:var(--accent);border-color:var(--accent);color:var(--accent-ink)}
+.chip[aria-current="true"] small{color:inherit;opacity:.85}
+.nav-home{display:flex;align-items:stretch}
+.nav-home .chip{height:100%;padding:10px 14px}
+@media (max-width:820px){.nav{grid-template-columns:1fr}.nav-home .chip{height:auto}}
+
+/* Panel */
+.head-row{display:flex;flex-wrap:wrap;gap:8px 14px;align-items:center;margin-bottom:14px}
+.head-row h2{font-size:26px;font-weight:800}
+.badge{display:inline-flex;align-items:center;gap:6px;font-size:12px;font-weight:700;border-radius:999px;padding:3px 10px;white-space:nowrap}
+.b-g1{background:var(--accent-soft);color:var(--accent)}
+.b-g2{background:var(--surface-2);color:var(--muted);border:1px solid var(--line)}
+.b-ok{background:var(--ok-soft);color:var(--ok)}
+.b-warn{background:var(--warn-soft);color:var(--warn)}
+.jur{color:var(--muted);font-size:14px}
+
+.stats{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:10px;margin-bottom:16px}
+.stat{background:var(--surface);border:1px solid var(--line);border-radius:var(--r);padding:12px 14px;min-width:0}
+.stat .k{font-size:12px;color:var(--muted);font-weight:600}
+.stat .v{font-family:var(--mono);font-size:24px;font-weight:700;font-variant-numeric:tabular-nums;line-height:1.25}
+.stat .v.ok{color:var(--ok)} .stat .v.warn{color:var(--warn)}
+@media (max-width:820px){.stats{grid-template-columns:repeat(2,minmax(0,1fr))}.stat:last-child:nth-child(odd){grid-column:span 2}}
+td:first-child{white-space:nowrap}
+
+.progress{height:8px;border-radius:99px;background:var(--line);overflow:hidden}
+.progress > i{display:block;height:100%;background:var(--ok);border-radius:99px;transition:width .4s}
+.progress-row{display:flex;gap:12px;align-items:center;margin-bottom:18px;font-size:13px;color:var(--muted)}
+.progress-row .progress{flex:1}
+
+.callout{border-radius:var(--r);padding:12px 14px;font-size:14px;margin-bottom:16px;border:1px solid var(--line);background:var(--surface)}
+.callout.info{background:var(--accent-soft);border-color:transparent}
+.callout.err{background:var(--err-soft);border-color:transparent;color:var(--ink)}
+.callout.err b{color:var(--err)}
+.callout code{font-family:var(--mono);font-size:12.5px}
+
+/* Toolbar */
+.toolbar{display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin-bottom:12px}
+.search{flex:1 1 220px;min-width:0;border:1px solid var(--line);background:var(--surface);border-radius:10px;padding:8px 12px}
+.seg{display:inline-flex;border:1px solid var(--line);border-radius:10px;overflow:hidden;background:var(--surface)}
+.seg button{border:0;background:none;padding:8px 12px;font-size:13px;font-weight:600;cursor:pointer;color:var(--muted)}
+.seg button[aria-pressed="true"]{background:var(--ink);color:var(--bg)}
+select{border:1px solid var(--line);background:var(--surface);border-radius:10px;padding:8px 10px;font-size:13px}
+
+/* Tabel */
+.table-box{background:var(--surface);border:1px solid var(--line);border-radius:var(--r);overflow-x:auto}
+table{width:100%;border-collapse:collapse;font-size:14px;min-width:760px}
+th{font-size:11px;letter-spacing:.06em;text-transform:uppercase;color:var(--muted);text-align:left;font-weight:700;padding:10px 12px;border-bottom:1px solid var(--line);background:var(--surface-2);white-space:nowrap}
+td{padding:10px 12px;border-bottom:1px solid var(--line);vertical-align:top}
+tbody tr.row{cursor:pointer}
+tbody tr.row:hover td{background:var(--surface-2)}
+tbody tr.row.pending td.nm{color:var(--muted)}
+td.c,th.c{text-align:center}
+td.nm{font-weight:600;min-width:200px}
+td.nm .induk{display:block;font-family:var(--mono);font-size:11.5px;color:var(--muted);font-weight:500}
+td.tp{min-width:200px;color:var(--ink)}
+td.tp small{display:block;color:var(--muted)}
+.score{font-family:var(--mono);font-variant-numeric:tabular-nums;font-weight:500}
+.final{display:inline-block;min-width:42px;text-align:center;font-family:var(--mono);font-weight:700;font-size:15px;padding:2px 8px;border-radius:7px;background:var(--accent-soft);color:var(--accent)}
+.dash{color:var(--muted)}
+.caret{display:inline-block;transition:transform .15s;color:var(--muted);font-size:11px}
+tr.open .caret{transform:rotate(90deg)}
+tr.detail td{background:var(--surface-2);padding:14px 16px 18px}
+.det{display:grid;grid-template-columns:1fr 1.4fr;gap:18px}
+@media (max-width:820px){.det{grid-template-columns:1fr}}
+.det h4{margin:0 0 8px;font-size:12px;letter-spacing:.06em;text-transform:uppercase;color:var(--muted)}
+.aspek{display:grid;grid-template-columns:repeat(auto-fill,minmax(74px,1fr));gap:6px}
+.asp{background:var(--surface);border:1px solid var(--line);border-radius:8px;padding:6px 8px;text-align:center}
+.asp b{display:block;font-family:var(--mono);font-size:16px}
+.asp span{font-size:11px;color:var(--muted);font-weight:600}
+.tek{display:grid;gap:4px}
+.tek div{display:flex;justify-content:space-between;gap:12px;background:var(--surface);border:1px solid var(--line);border-radius:8px;padding:6px 10px;font-size:13.5px}
+.tek b{font-family:var(--mono)}
+.meta{display:grid;grid-template-columns:auto 1fr;gap:3px 12px;font-size:13px;margin-top:12px}
+.meta dt{color:var(--muted)} .meta dd{margin:0}
+.empty{padding:28px;text-align:center;color:var(--muted)}
+
+/* Ringkasan */
+.cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(250px,1fr));gap:12px}
+.card{background:var(--surface);border:1px solid var(--line);border-radius:var(--r);padding:14px 16px;cursor:pointer;text-align:left;display:grid;gap:10px;width:100%}
+.card:hover{border-color:var(--accent)}
+.card .t{display:flex;justify-content:space-between;align-items:center;gap:8px}
+.card .t b{font-size:20px;font-weight:800}
+.card .n{display:flex;justify-content:space-between;font-size:13px;color:var(--muted)}
+.card .n strong{font-family:var(--mono);color:var(--ink)}
+.sec-title{font-size:13px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:var(--muted);margin:22px 0 10px}
+.legend{margin-top:16px;font-size:13px;color:var(--muted)}
+.skeleton{height:14px;border-radius:6px;background:var(--line);opacity:.6}
+.foot{margin-top:28px;font-size:12.5px;color:var(--muted)}
+.foot a{color:var(--accent)}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header class="top">
+    <div>
+      <div class="eyebrow" id="eyebrow">POKJA PKL</div>
+      <h1 id="judul">Monitoring Nilai PKL</h1>
+      <div class="sub" id="subjudul">Tahun Pelajaran 2026/2027</div>
+    </div>
+    <div class="live">
+      <div class="live-info"><span class="dot loading" id="dot"></span><span id="liveText">Memuat data dari spreadsheet…</span></div>
+      <button class="btn" id="btnRefresh" type="button">↻ Muat ulang</button>
+    </div>
+  </header>
+
+  <nav class="nav" aria-label="Pilih kelas">
+    <div class="nav-home"><button class="chip" id="chipHome" type="button">Ringkasan</button></div>
+    <div class="nav-group"><div class="lbl">Gelombang 1 <span class="badge b-g1">sudah PKL</span></div><div class="chips" id="chipsG1"></div></div>
+    <div class="nav-group"><div class="lbl">Gelombang 2 <span class="badge b-g2">belum PKL</span></div><div class="chips" id="chipsG2"></div></div>
+  </nav>
+
+  <main id="view"></main>
+
+  <p class="legend"><b>Belum diinput</b> berarti data nilai di spreadsheet masih kosong atau <span class="num">#N/A</span>: nilai belum dimasukkan, atau siswa belum mengumpulkan Buku Laporan PKL ke POKJA.</p>
+  <p class="foot" id="foot"></p>
+</div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+<script>
+/* =========================================================
+   PENGATURAN — ubah bagian ini saja bila perlu
+   ========================================================= */
+const CONFIG = {
+  // ID file Excel (.xlsx) di Google Drive (bagian di antara /d/ dan /edit pada link).
+  // File harus dibagikan "Siapa saja yang memiliki link" (Pelihat).
+  FILE_ID: "1pFKs12iBnBVfcAQq-OAV7Hjeyh8KApyc",
+  // API key Google Drive (gratis): console.cloud.google.com → aktifkan "Google Drive API" → Credentials → Create API key.
+  // Batasi key hanya untuk Google Drive API dan alamat website Anda (HTTP referrer).
+  API_KEY: "AIzaSyCdxnrOjo7Cr80H0n_HvQPOQDbxRXFzTOU",
+  // Jumlah baris judul kolom di atas data siswa pada setiap sheet kelas.
+  BARIS_HEADER: 1,
+  // Interval pembaruan otomatis (detik).
+  REFRESH_DETIK: 60,
+  JUDUL: "Monitoring Nilai PKL",
+  SUBJUDUL: "Tahun Pelajaran 2026/2027",
+  EYEBROW: "POKJA PKL",
+  // Urutan kelas = urutan nama sheet.
+  KELAS: ["AK 1","AK 2","AK 3","DKV 1","DKV 2","TKJ 1","TKJ 2","LPB 1","LPB 2","TSM 1","TSM 2"],
+  GELOMBANG_1: ["AK 1","AK 2","AK 3","DKV 1","TKJ 2","TSM 1"],
+  // Nama lengkap jurusan (ditampilkan di samping nama kelas).
+  JURUSAN: {AK:"Akuntansi", DKV:"Desain Komunikasi Visual", TKJ:"Teknik Komputer dan Jaringan", LPB:"Layanan Perbankan", TSM:"Teknik Sepeda Motor"},
+  // Aspek soft skill: [nama yang ditampilkan, kemungkinan judul kolom di sheet kelas].
+  ASPEK: [
+    ["Disiplin Waktu", ["DW","DISIPLINWAKTU","DISIPLIN"]],
+    ["Motivasi",       ["MOV","MOTIVASI"]],
+    ["Kerjasama",      ["KK","KERJASAMA"]],
+    ["Inisiatif",      ["IN","INISIATIF"]],
+    ["Kreativitas",    ["KRE","KREATIVITAS"]],
+    ["Tanggung Jawab", ["TJ","TANGGUNGJAWAB"]],
+    ["Etos Kerja",     ["EK","ETOSKERJA"]],
+  ],
+  // Kompetensi teknis diambil dari sheet DATABASE, dicocokkan dengan nomor induk siswa.
+  SHEET_DATABASE: "DATABASE",
+  KOLOM_INDUK_DATABASE: "C",                                  // kolom nomor induk di sheet DATABASE
+  KOLOM_NAMA_DATABASE: "B",                                   // dipakai bila nomor induk tidak cocok
+  KOLOM_KOMPETENSI: ["AD","AF","AH","AJ","AL","AN","AP"],     // nama kompetensi; nilainya di kolom sebelah kanannya
+  KOLOM_SOFTSKILL: ["U","V","W","X","Y","Z","AA"],            // nilai soft skill, urut sesuai daftar ASPEK di atas
+};
+/* ========================================================= */
+
+const G1 = new Set(CONFIG.GELOMBANG_1);
+const state = { data:{}, errors:{}, loading:false, lastUpdate:null, modified:null, fatal:null, local:false, view:"", search:"", filter:"semua", sort:"no", open:new Set() };
+
+document.getElementById("judul").textContent = CONFIG.JUDUL;
+document.getElementById("subjudul").textContent = CONFIG.SUBJUDUL;
+document.getElementById("eyebrow").textContent = CONFIG.EYEBROW;
+document.title = CONFIG.JUDUL;
+const sheetUrl = `https://docs.google.com/spreadsheets/d/${CONFIG.FILE_ID}/edit`;
+
+/* ---------- util ---------- */
+function h(tag, attrs, ...kids){
+  const el = document.createElement(tag);
+  if (attrs) for (const [k,v] of Object.entries(attrs)){
+    if (v == null || v === false) continue;
+    if (k === "class") el.className = v;
+    else if (k.startsWith("on")) el.addEventListener(k.slice(2), v);
+    else el.setAttribute(k, v === true ? "" : v);
+  }
+  for (const kid of kids.flat()){
+    if (kid == null || kid === false) continue;
+    el.append(kid instanceof Node ? kid : document.createTextNode(String(kid)));
+  }
+  return el;
+}
+const norm = s => String(s ?? "").toUpperCase().replace(/[^A-Z0-9]/g, "");
+const slug = k => k.replace(/\s+/g, "-");
+const unslug = s => CONFIG.KELAS.find(k => slug(k) === s) || "";
+const fmt = n => n == null ? "—" : (Math.round(n*10)/10).toLocaleString("id-ID");
+const jurusanOf = k => CONFIG.JURUSAN[k.split(" ")[0]] || "";
+
+/* ---------- ambil file .xlsx dari Google Drive ---------- */
+async function apiError(r){
+  let msg = "";
+  try { msg = (await r.json())?.error?.message || ""; } catch(e){}
+  if (r.status === 404) return new Error("File tidak ditemukan. Pastikan FILE_ID benar dan file dibagikan ke \"Siapa saja yang memiliki link\".");
+  if (r.status === 400 || r.status === 403){
+    if (/API key not valid/i.test(msg)) return new Error("API key tidak valid. Periksa kembali API_KEY.");
+    if (/has not been used|is disabled/i.test(msg)) return new Error("Google Drive API belum diaktifkan di project Google Cloud untuk API key ini.");
+    if (/referer|referrer/i.test(msg)) return new Error("API key menolak alamat website ini. Tambahkan alamat website ke daftar pembatasan HTTP referrer API key.");
+    return new Error("Akses ditolak oleh Google Drive. " + msg);
+  }
+  return new Error(`Google Drive mengembalikan error ${r.status}. ${msg}`);
+}
+
+function sheetToTable(ws){
+  if (!ws || !ws["!ref"]) return { cols:[], rows:[] };
+  const R = XLSX.utils.decode_range(ws["!ref"]);
+  const grid = [];
+  for (let r = 0; r <= R.e.r; r++){
+    const row = [];
+    for (let c = 0; c <= R.e.c; c++){
+      const cell = ws[XLSX.utils.encode_cell({ r, c })];
+      row.push(!cell ? null : cell.t === "e" ? { v:null, f: cell.w || "#N/A" } : { v: cell.v, f: cell.w });
+    }
+    grid.push(row);
+  }
+  const hr = Math.max(0, CONFIG.BARIS_HEADER - 1);
+  return { cols: (grid[hr] || []).map(c => ({ label: txt(c) })), rows: grid.slice(hr + 1).map(c => ({ c })) };
+}
+
+function applyWorkbook(buf){
+  const wb = XLSX.read(buf, { type:"array", cellFormula:false, cellHTML:false, cellStyles:false });
+  const byName = {};
+  wb.SheetNames.forEach(n => byName[norm(n)] = n);
+  const db = readDatabase(wb.Sheets[byName[norm(CONFIG.SHEET_DATABASE)]]);
+  for (const k of CONFIG.KELAS){
+    const n = byName[norm(k)];
+    if (!n){ delete state.data[k]; state.errors[k] = `Sheet "${k}" tidak ditemukan di file.`; continue; }
+    try {
+      const d = parseTable(sheetToTable(wb.Sheets[n]));
+      for (const s of d.siswa){
+        const hit = (s.induk && db.byInduk.get(indukKey(s.induk))) || db.byNama.get(norm(s.nama));
+        if (!hit) continue;
+        if (hit.tek.length) s.tek = hit.tek;
+        if (hit.aspek.some(v => v != null)) s.aspek = CONFIG.ASPEK.map(([nama], i) => [nama, hit.aspek[i] ?? null]);
+      }
+      state.data[k] = d; delete state.errors[k];
+    }
+    catch(e){ delete state.data[k]; state.errors[k] = e.message || String(e); }
+  }
+}
+
+// Nomor induk bisa tertulis "7521" atau "7521/2880.102": yang dicocokkan angka pertamanya.
+const indukKey = s => (String(s).match(/\d+/) || [""])[0].replace(/^0+/, "");
+
+function readDatabase(ws){
+  const byInduk = new Map(), byNama = new Map();
+  if (!ws || !ws["!ref"]) return { byInduk, byNama };
+  const col = L => XLSX.utils.decode_col(L);
+  const R = XLSX.utils.decode_range(ws["!ref"]);
+  const cIn = col(CONFIG.KOLOM_INDUK_DATABASE), cNm = col(CONFIG.KOLOM_NAMA_DATABASE);
+  const cK = CONFIG.KOLOM_KOMPETENSI.map(col);
+  const cS = CONFIG.KOLOM_SOFTSKILL.map(col);
+  const cell = (r, c) => { const x = ws[XLSX.utils.encode_cell({ r, c })]; return !x ? null : x.t === "e" ? { v:null, f: x.w || "#N/A" } : { v: x.v, f: x.w }; };
+  for (let r = 0; r <= R.e.r; r++){
+    const nama = txt(cell(r, cNm));
+    if (!nama) continue;
+    const rec = {
+      tek: cK.map(c => [txt(cell(r, c)), num(cell(r, c + 1))]).filter(([d, v]) => d || v != null),
+      aspek: cS.map(c => num(cell(r, c))),
+    };
+    const key = indukKey(txt(cell(r, cIn)));
+    if (key && !byInduk.has(key)) byInduk.set(key, rec);
+    if (!byNama.has(norm(nama))) byNama.set(norm(nama), rec);
+  }
+  return { byInduk, byNama };
+}
+
+/* ---------- olah tabel ---------- */
+function rawVal(c){
+  if (!c) return null;
+  const f = typeof c.f === "string" ? c.f.trim() : c.f;
+  let v = c.v;
+  if (typeof f === "string" && f.startsWith("#")) return null;     // #N/A, #DIV/0!, #REF! …
+  if (typeof v === "string"){ v = v.trim(); if (!v || v.startsWith("#")) return null; }
+  if (v == null) return (f == null || f === "") ? null : f;
+  return v;
+}
+function txt(c){
+  const v = rawVal(c);
+  if (v == null) return "";
+  if (typeof v !== "string" && c.f != null) return String(c.f);
+  return String(v);
+}
+function num(c){
+  const v = rawVal(c);
+  if (v == null) return null;
+  const n = typeof v === "number" ? v : parseFloat(String(v).replace(",", "."));
+  return Number.isFinite(n) && n > 0 ? n : null;
+}
+
+function parseTable(table){
+  let labels = table.cols.map(c => norm(c.label));
+  let rows = table.rows || [];
+  // Bila judul kolom tidak terbaca sebagai header, cari baris yang berisi "NAMA".
+  if (!labels.some(l => l === "NAMASISWA" || l === "NAMA")){
+    const hi = rows.slice(0, 15).findIndex(r => (r.c || []).some(c => ["NAMASISWA","NAMA"].includes(norm(txt(c)))));
+    if (hi >= 0){ labels = (rows[hi].c || []).map(c => norm(txt(c))); rows = rows.slice(hi + 1); }
+  }
+  const find = (exact, partial = []) => {
+    for (const k of exact){ const i = labels.indexOf(k); if (i >= 0) return i; }
+    for (const k of partial){ const i = labels.findIndex(l => l.includes(k)); if (i >= 0) return i; }
+    return -1;
+  };
+  const ix = {
+    nama: find(["NAMASISWA","NAMA"], ["NAMASISWA"]),
+    induk: find(["INDUK","NOINDUK","NOMORINDUK","NIS"], ["INDUK"]),
+    kelas: find(["KELAS"]),
+    tempat: find(["MITRADUDI","MITRADUDIKA","DUDI","MITRA","TEMPATPSG","TEMPATPKL","TEMPAT"], ["MITRA","DUDI","TEMPAT"]),
+    alamat: find(["ALAMATPSG","ALAMATPKL","ALAMAT"]),
+    pimpinan: find(["PIMPINAN"]),
+    pembimbing: find(["PEMBIMBING","PEMBIMBINGDUDI"]),
+    jurusan: find(["JURUSAN"]),
+    rata: find(["RATA2","RATARATA"]),
+    na: find(["NA"]),
+    final: find(["NILAIAKHIR","NAKHIR","NILAI","NILAIPKL"]),
+  };
+  if (ix.final < 0 && ix.na >= 0 && labels[ix.na + 1] === "") ix.final = ix.na + 1;
+  const aspek = CONFIG.ASPEK.map(([nama, keys]) => [nama, keys.map(k => labels.indexOf(k)).find(i => i >= 0) ?? -1]);
+  const tek = [];
+  for (let n = 1; n <= 12; n++){
+    const d = labels.indexOf("DAT" + n), v = labels.indexOf("NAT" + n);
+    if (d >= 0 || v >= 0) tek.push([d, v]);
+  }
+  if (ix.nama < 0) throw new Error("Kolom NAMA SISWA tidak ditemukan di sheet ini.");
+
+  const list = [];
+  rows.forEach((r, i) => {
+    const c = r.c || [];
+    const nama = txt(c[ix.nama]);
+    if (!nama || ["NAMASISWA","NAMA"].includes(norm(nama))) return;
+    const rata = ix.rata >= 0 ? num(c[ix.rata]) : null;
+    const na = ix.na >= 0 ? num(c[ix.na]) : null;
+    let akhir = ix.final >= 0 ? num(c[ix.final]) : null;
+    if (akhir == null && rata != null && na != null) akhir = Math.round((rata + na) / 2);
+    if (akhir == null) akhir = na ?? rata;
+    list.push({
+      no: list.length + 1,
+      nama,
+      induk: ix.induk >= 0 ? txt(c[ix.induk]) : "",
+      tempat: ix.tempat >= 0 ? txt(c[ix.tempat]) : "",
+      alamat: ix.alamat >= 0 ? txt(c[ix.alamat]) : "",
+      pimpinan: ix.pimpinan >= 0 ? txt(c[ix.pimpinan]) : "",
+      pembimbing: ix.pembimbing >= 0 ? txt(c[ix.pembimbing]) : "",
+      jurusan: ix.jurusan >= 0 ? txt(c[ix.jurusan]) : "",
+      rata, na, akhir,
+      sudah: akhir != null,
+      aspek: aspek.map(([nama, j]) => [nama, j >= 0 ? num(c[j]) : null]),
+      punyaAspek: aspek.some(([, j]) => j >= 0),
+      tek: tek.map(([d, v]) => [d >= 0 ? txt(c[d]) : "", v >= 0 ? num(c[v]) : null]).filter(([d, v]) => d || v != null),
+    });
+  });
+  return { siswa: list, punyaFinal: ix.final >= 0 || (ix.rata >= 0 && ix.na >= 0), punyaRata: ix.rata >= 0, punyaNA: ix.na >= 0 };
+}
+
+function stats(k){
+  const d = state.data[k];
+  if (!d) return null;
+  const s = d.siswa, sudah = s.filter(x => x.sudah);
+  const nilai = sudah.map(x => x.akhir);
+  return {
+    total: s.length, sudah: sudah.length, belum: s.length - sudah.length,
+    rata: nilai.length ? nilai.reduce((a, b) => a + b, 0) / nilai.length : null,
+    max: nilai.length ? Math.max(...nilai) : null,
+    pct: s.length ? sudah.length / s.length * 100 : 0,
+  };
+}
+
+/* ---------- muat semua kelas ---------- */
+async function loadAll(){
+  if (state.loading || state.local) return;
+  if (typeof XLSX === "undefined"){ state.fatal = "Pustaka pembaca Excel gagal dimuat. Periksa koneksi internet lalu muat ulang halaman."; setLive(); render(); return; }
+  if (!CONFIG.API_KEY){ state.fatal = "API_KEY belum diisi di bagian PENGATURAN file index.html."; setLive(); render(); return; }
+  state.loading = true; setLive();
+  try {
+    const base = `https://www.googleapis.com/drive/v3/files/${encodeURIComponent(CONFIG.FILE_ID)}`;
+    const q = `supportsAllDrives=true&key=${encodeURIComponent(CONFIG.API_KEY)}`;
+    // Cek waktu perubahan terakhir dulu; file hanya diunduh ulang bila ada perubahan.
+    const m = await fetch(`${base}?fields=modifiedTime&${q}`, { cache:"no-store" });
+    if (!m.ok) throw await apiError(m);
+    const meta = await m.json();
+    if (meta.modifiedTime !== state.modified){
+      const r = await fetch(`${base}?alt=media&${q}`, { cache:"no-store" });
+      if (!r.ok) throw await apiError(r);
+      applyWorkbook(await r.arrayBuffer());
+      state.modified = meta.modifiedTime;
+    }
+    state.fatal = null;
+  } catch(e){
+    const isNet = e instanceof TypeError || /failed to fetch|networkerror|load failed/i.test(e && e.message || "");
+    state.fatal = !isNet ? (e.message || String(e))
+      : location.protocol === "file:"
+        ? "Browser menolak permintaan ke Google Drive dari halaman yang dibuka langsung dari folder komputer (file://). Jalankan halaman ini dari website (misalnya GitHub Pages) atau dari server lokal."
+        : "Tidak bisa terhubung ke Google Drive (Failed to fetch). Periksa koneksi internet, matikan ad-blocker untuk halaman ini, lalu muat ulang.";
+  }
+  state.loading = false; state.lastUpdate = new Date();
+  setLive(); renderNav(); render();
+}
+
+async function loadLocal(file){
+  if (!file || typeof XLSX === "undefined") return;
+  try {
+    applyWorkbook(await file.arrayBuffer());
+    state.local = true; state.fatal = null; state.lastUpdate = new Date(); state.modified = null;
+  } catch(e){ state.fatal = "File tidak bisa dibaca sebagai Excel: " + (e.message || e); }
+  setLive(); renderNav(); render();
+}
+
+function setLive(){
+  const dot = document.getElementById("dot"), t = document.getElementById("liveText"), b = document.getElementById("btnRefresh");
+  b.disabled = state.loading;
+  b.hidden = state.local;
+  const fmtJam = d => d.toLocaleTimeString("id-ID", { hour:"2-digit", minute:"2-digit" });
+  if (state.loading){ dot.className = "dot loading"; t.textContent = state.lastUpdate ? "Memeriksa perubahan…" : "Memuat data dari Google Drive…"; return; }
+  if (state.local){ dot.className = "dot loading"; t.textContent = "Data dari file di komputer · tidak diperbarui otomatis"; return; }
+  if (state.fatal){ dot.className = "dot error"; t.textContent = state.modified ? `Gagal memperbarui · menampilkan data terakhir` : "Data belum bisa dibaca"; return; }
+  dot.className = "dot";
+  const ubah = state.modified ? new Date(state.modified) : null;
+  const ubahTxt = ubah ? (ubah.toDateString() === new Date().toDateString() ? fmtJam(ubah) : ubah.toLocaleDateString("id-ID", { day:"numeric", month:"short" }) + " " + fmtJam(ubah)) : "-";
+  t.textContent = `Live · file diubah ${ubahTxt} · dicek tiap ${CONFIG.REFRESH_DETIK} dtk`;
+}
+
+/* ---------- navigasi ---------- */
+function chip(k){
+  const st = stats(k);
+  return h("button", { class:"chip", type:"button", "aria-current": state.view === k ? "true" : "false", onclick: () => go(k) },
+    k, h("small", null, st ? `${st.sudah}/${st.total}` : (state.errors[k] ? "!" : "…")));
+}
+function renderNav(){
+  const g1 = document.getElementById("chipsG1"), g2 = document.getElementById("chipsG2");
+  g1.replaceChildren(...CONFIG.KELAS.filter(k => G1.has(k)).map(chip));
+  g2.replaceChildren(...CONFIG.KELAS.filter(k => !G1.has(k)).map(chip));
+  document.getElementById("chipHome").setAttribute("aria-current", state.view ? "false" : "true");
+}
+function go(k){
+  if (k) location.hash = slug(k);
+  else history.replaceState(null, "", location.pathname + location.search);
+  route();
+}
+function route(){
+  const k = unslug(decodeURIComponent(location.hash.slice(1)));
+  if (k !== state.view){ state.view = k; state.search = ""; state.filter = "semua"; state.open.clear(); }
+  renderNav(); render(); window.scrollTo({top:0});
+}
+window.addEventListener("hashchange", route);
+document.getElementById("chipHome").addEventListener("click", () => go(""));
+document.getElementById("btnRefresh").addEventListener("click", loadAll);
+
+/* ---------- render ---------- */
+function render(){
+  const v = document.getElementById("view");
+  const act = document.activeElement, actId = act && act.id, pos = act && act.selectionStart;
+  v.replaceChildren(state.view ? viewKelas(state.view) : viewRingkasan());
+  if (actId === "cari" || actId === "urut"){ const el = document.getElementById(actId); if (el){ el.focus(); if (actId === "cari" && pos != null) el.setSelectionRange(pos, pos); } }
+  document.getElementById("foot").replaceChildren("Sumber data: ", h("a", { href: sheetUrl, target:"_blank", rel:"noopener" }, "Google Spreadsheet nilai PKL"), ". Halaman ini hanya membaca data; perubahan dilakukan di spreadsheet.");
+}
+
+function errorBox(msg){
+  const inp = h("input", { type:"file", id:"fileLokal", accept:".xlsx,.xls", style:"display:none" });
+  inp.addEventListener("change", () => loadLocal(inp.files[0]));
+  return h("div", { class:"callout err" },
+    h("b", null, state.modified ? "Gagal memperbarui data. " : "Data belum bisa dibaca. "), msg,
+    h("div", { style:"margin-top:10px;display:flex;gap:10px;align-items:center;flex-wrap:wrap" },
+      h("button", { class:"btn", type:"button", onclick: () => inp.click() }, "Buka file .xlsx dari komputer"),
+      h("span", { style:"font-size:13px;color:var(--muted)" }, "Alternatif sementara: tampilkan data dari file Excel yang sudah diunduh."),
+      inp));
+}
+
+function viewRingkasan(){
+  const frag = h("div");
+  const g1 = CONFIG.KELAS.filter(k => G1.has(k)), g2 = CONFIG.KELAS.filter(k => !G1.has(k));
+  const all = g1.map(stats).filter(Boolean);
+  const tot = all.reduce((a, s) => ({ total:a.total + s.total, sudah:a.sudah + s.sudah }), {total:0, sudah:0});
+  const nilaiAll = g1.flatMap(k => state.data[k]?.siswa.filter(x => x.sudah).map(x => x.akhir) || []);
+  const avg = nilaiAll.length ? nilaiAll.reduce((a, b) => a + b, 0) / nilaiAll.length : null;
+
+  frag.append(h("div", { class:"head-row" }, h("h2", null, "Ringkasan"), h("span", { class:"badge b-g1" }, "Gelombang 1")));
+  if (state.fatal) frag.append(errorBox(state.fatal));
+  frag.append(h("div", { class:"stats" },
+    statBox("Siswa gelombang 1", tot.total),
+    statBox("Nilai sudah masuk", tot.sudah, "ok"),
+    statBox("Belum diinput", tot.total - tot.sudah, "warn"),
+    statBox("Rata-rata nilai akhir", fmt(avg)),
+    statBox("Progres", tot.total ? Math.round(tot.sudah / tot.total * 100) + "%" : "—"),
+  ));
+  frag.append(h("div", { class:"sec-title" }, "Gelombang 1 · sudah melaksanakan PKL"), h("div", { class:"cards" }, g1.map(card)));
+  frag.append(h("div", { class:"sec-title" }, "Gelombang 2 · PKL berikutnya"), h("div", { class:"cards" }, g2.map(card)));
+  return frag;
+}
+function statBox(k, v, cls){ return h("div", { class:"stat" }, h("div", { class:"k" }, k), h("div", { class:"v" + (cls ? " " + cls : "") }, v)); }
+function card(k){
+  const st = stats(k), err = state.errors[k];
+  return h("button", { class:"card", type:"button", onclick: () => go(k) },
+    h("div", { class:"t" }, h("b", null, k), h("span", { class: "badge " + (G1.has(k) ? "b-g1" : "b-g2") }, G1.has(k) ? "Gelombang 1" : "Gelombang 2")),
+    h("div", { class:"jur" }, jurusanOf(k)),
+    st ? [
+      h("div", { class:"progress", role:"progressbar", "aria-valuenow": Math.round(st.pct), "aria-valuemin":0, "aria-valuemax":100 }, h("i", { style:`width:${st.pct}%` })),
+      h("div", { class:"n" }, h("span", null, "Terinput ", h("strong", null, `${st.sudah}/${st.total}`)), h("span", null, "Rata-rata ", h("strong", null, fmt(st.rata)))),
+    ] : err ? h("div", { class:"n" }, h("span", { style:"color:var(--err)" }, "Sheet tidak terbaca"))
+           : [h("div", { class:"skeleton" }), h("div", { class:"skeleton", style:"width:60%" })]
+  );
+}
+
+function viewKelas(k){
+  const frag = h("div");
+  const d = state.data[k], st = stats(k), err = state.errors[k], g1 = G1.has(k);
+  frag.append(h("div", { class:"head-row" },
+    h("h2", null, k), h("span", { class:"jur" }, jurusanOf(k)),
+    h("span", { class: "badge " + (g1 ? "b-g1" : "b-g2") }, g1 ? "Gelombang 1 · sudah PKL" : "Gelombang 2 · belum PKL")));
+  if (state.fatal) frag.append(errorBox(state.fatal));
+  if (err && !d){ frag.append(h("div", { class:"callout err" }, h("b", null, "Sheet kelas ini tidak terbaca. "), err)); return frag; }
+  if (!d){ if (!state.fatal) frag.append(h("div", { class:"callout" }, "Memuat data kelas…")); return frag; }
+
+  if (!g1) frag.append(h("div", { class:"callout info" }, `Kelas ${k} dijadwalkan PKL pada gelombang 2. Nilai akan muncul di sini setelah PKL selesai dan Buku Laporan PKL dikumpulkan ke POKJA.`));
+  frag.append(h("div", { class:"stats" },
+    statBox("Jumlah siswa", st.total),
+    statBox("Nilai sudah masuk", st.sudah, "ok"),
+    statBox("Belum diinput", st.belum, "warn"),
+    statBox("Rata-rata kelas", fmt(st.rata)),
+    statBox("Nilai tertinggi", fmt(st.max)),
+  ));
+  frag.append(h("div", { class:"progress-row" },
+    h("div", { class:"progress" }, h("i", { style:`width:${st.pct}%` })),
+    h("span", { class:"num" }, Math.round(st.pct) + "% terinput")));
+
+  // toolbar
+  const tbodyHolder = h("div", { class:"table-box" });
+  const refreshTable = () => tbodyHolder.replaceChildren(tableKelas(d));
+  const search = h("input", { class:"search", id:"cari", type:"search", placeholder:"Cari nama siswa atau tempat PKL…", value: state.search, "aria-label":"Cari siswa" });
+  search.addEventListener("input", () => { state.search = search.value; refreshTable(); });
+  const seg = h("div", { class:"seg", role:"group", "aria-label":"Filter status" },
+    [["semua","Semua"],["sudah","Sudah dinilai"],["belum","Belum diinput"]].map(([val, lbl]) =>
+      h("button", { type:"button", "aria-pressed": state.filter === val ? "true" : "false", onclick: e => {
+        state.filter = val; seg.querySelectorAll("button").forEach(b => b.setAttribute("aria-pressed", b === e.currentTarget ? "true" : "false")); refreshTable();
+      }}, lbl)));
+  const sel = h("select", { id:"urut", "aria-label":"Urutkan" },
+    [["no","Urut: No. absen"],["nama","Urut: Nama A–Z"],["tinggi","Urut: Nilai tertinggi"],["rendah","Urut: Nilai terendah"]]
+      .map(([val, lbl]) => h("option", { value: val, selected: state.sort === val }, lbl)));
+  sel.addEventListener("change", () => { state.sort = sel.value; refreshTable(); });
+  frag.append(h("div", { class:"toolbar" }, search, seg, sel));
+  refreshTable();
+  frag.append(tbodyHolder);
+  return frag;
+}
+
+function tableKelas(d){
+  const q = state.search.trim().toLowerCase();
+  let list = d.siswa.filter(s =>
+    (state.filter === "semua" || (state.filter === "sudah") === s.sudah) &&
+    (!q || s.nama.toLowerCase().includes(q) || s.tempat.toLowerCase().includes(q)));
+  const by = { no:(a,b) => a.no - b.no, nama:(a,b) => a.nama.localeCompare(b.nama, "id"),
+    tinggi:(a,b) => (b.akhir ?? -1) - (a.akhir ?? -1) || a.no - b.no,
+    rendah:(a,b) => (a.akhir ?? 999) - (b.akhir ?? 999) || a.no - b.no };
+  list = list.slice().sort(by[state.sort]);
+
+  const cols = 4 + (d.punyaRata ? 1 : 0) + (d.punyaNA ? 1 : 0) + 1;
+  const tbody = h("tbody");
+  if (!list.length) tbody.append(h("tr", null, h("td", { colspan: cols, class:"empty" }, d.siswa.length ? "Tidak ada siswa yang cocok dengan pencarian." : "Belum ada data siswa di sheet ini.")));
+  for (const s of list){
+    const key = s.nama + "|" + s.induk;
+    const open = state.open.has(key);
+    const tr = h("tr", { class: "row" + (s.sudah ? "" : " pending") + (open ? " open" : ""), tabindex:"0", "aria-expanded": open ? "true" : "false" },
+      h("td", { class:"c num" }, h("span", { class:"caret" }, "▶"), " ", s.no),
+      h("td", { class:"nm" }, s.nama, s.induk ? h("span", { class:"induk" }, "NIS " + s.induk) : null),
+      h("td", { class:"tp" }, s.tempat || h("span", { class:"dash" }, "—"), s.pembimbing ? h("small", null, "Pembimbing: " + s.pembimbing) : null),
+      d.punyaRata ? h("td", { class:"c score" }, s.rata != null ? fmt(s.rata) : h("span", { class:"dash" }, "—")) : null,
+      d.punyaNA ? h("td", { class:"c score" }, s.na != null ? fmt(s.na) : h("span", { class:"dash" }, "—")) : null,
+      h("td", { class:"c" }, s.akhir != null ? h("span", { class:"final" }, fmt(s.akhir)) : h("span", { class:"dash" }, "—")),
+      h("td", null, s.sudah ? h("span", { class:"badge b-ok" }, "Sudah dinilai") : h("span", { class:"badge b-warn" }, "Belum diinput")),
+    );
+    const toggle = () => { open ? state.open.delete(key) : state.open.add(key); tbody.parentNode.parentNode.replaceChildren(tableKelas(d)); };
+    tr.addEventListener("click", toggle);
+    tr.addEventListener("keydown", e => { if (e.key === "Enter" || e.key === " "){ e.preventDefault(); toggle(); } });
+    tbody.append(tr);
+    if (open) tbody.append(h("tr", { class:"detail" }, h("td", { colspan: cols }, detail(s))));
+  }
+  return h("table", null,
+    h("thead", null, h("tr", null,
+      h("th", { class:"c" }, "No"), h("th", null, "Nama siswa"), h("th", null, "Tempat PKL (Mitra DU/DI)"),
+      d.punyaRata ? h("th", { class:"c", title:"Rata-rata aspek soft skill" }, "Soft skill") : null,
+      d.punyaNA ? h("th", { class:"c", title:"Rata-rata kompetensi teknis" }, "Teknis") : null,
+      h("th", { class:"c" }, "Nilai akhir"), h("th", null, "Status"))),
+    tbody);
+}
+
+function detail(s){
+  if (!s.sudah && !s.aspek.some(([,v]) => v != null) && !s.tek.some(([, v]) => v != null)){
+    return h("div", null, h("b", null, "Nilai belum diinput. "), "Data masih kosong atau #N/A: nilai belum dimasukkan, atau siswa belum mengumpulkan Buku Laporan PKL ke POKJA.",
+      metaList(s));
+  }
+  return h("div", { class:"det" },
+    h("div", null,
+      h("h4", null, "Aspek soft skill"),
+      h("div", { class:"tek" }, s.aspek.map(([k, v]) => h("div", null, h("span", null, k), h("b", null, v ?? "—")))),
+      metaList(s)),
+    h("div", null,
+      h("h4", null, "Kompetensi teknis di tempat PKL"),
+      s.tek.length ? h("div", { class:"tek" }, s.tek.map(([d, v]) => h("div", null, h("span", null, d || "—"), h("b", null, v ?? "—")))) : h("div", { class:"dash" }, "Belum ada data kompetensi di sheet DATABASE untuk siswa ini.")));
+}
+function metaList(s){
+  const items = [["Mitra DU/DI", s.tempat], ["Alamat", s.alamat], ["Pimpinan", s.pimpinan], ["Pembimbing", s.pembimbing]].filter(([,v]) => v);
+  if (!items.length) return null;
+  return h("dl", { class:"meta" }, items.flatMap(([k, v]) => [h("dt", null, k), h("dd", null, v)]));
+}
+
+/* ---------- mulai ---------- */
+route();
+loadAll();
+setInterval(() => { if (!document.hidden) loadAll(); }, CONFIG.REFRESH_DETIK * 1000);
+document.addEventListener("visibilitychange", () => {
+  if (!document.hidden && state.lastUpdate && Date.now() - state.lastUpdate > CONFIG.REFRESH_DETIK * 1000) loadAll();
+});
+</script>
+</body>
+</html>
